@@ -2,91 +2,215 @@
 
 The CDS-bond basis measured from the single-name CDS and corporate bond markets.
 
+> **Data files built before June 2026 must be rebuilt.** They hold an implied
+> riskless rate in percent (bond yield minus CDS spread), not a basis in basis
+> points. The sign and the units both differ: 3.5 in an old file is a rate of 3.5%,
+> not a basis of 3.5 bps.
+>
+> As of December 2026 the present code has not been run on a fresh WRDS pull. The
+> numbers under "Check against the paper" come from a separate extract.
+
 ## Overview
 
-Based on Siriwardane, Sunderam, and Wallen's "Segmented Arbitrage" paper, this
-pipeline computes the **CDS-bond basis** for corporate issuers: the CDS par
-spread minus the bond's Z-spread, expressed in basis points.
-
-The basis is defined as:
+Based on Siriwardane, Sunderam, and Wallen's "Segmented Arbitrage" paper (SSW,
+Appendix A.1.7), this pipeline computes the monthly **CDS-bond basis** of
+corporate bonds: the CDS par spread at the bond's maturity minus the bond's
+Z-spread, in basis points.
 
 ```
-basis (bps) = CDS par spread - bond Z-spread
+basis (bps) = 10,000 x (CDS par spread - bond Z-spread)
 ```
 
-The bond Z-spread is the constant spread that, added to the risk-free discount
-curve, reprices the bond. The risk-free curve is a Nelson-Siegel-Svensson
-(Gurkaynak-Sack-Wright 2006) curve fit each quote date from the CRSP Treasury
-panel (with the Fed's published GSW parameters used as a sanity fallback).
-
-A negative basis implies an investor could earn a positive arbitrage profit by
-going long the bond and purchasing CDS protection.
+The Z-spread is the constant spread that, added to the riskless discount curve,
+reprices the bond. Our riskless curve is a Treasury curve: a Nelson-Siegel-Svensson
+curve (Gurkaynak-Sack-Wright 2006), fit each month-end to the CRSP Treasury panel,
+with the Fed's published parameters as a fallback. The literature uses the swap
+curve. **This makes our basis more negative than published ones**; see
+"Departures from the paper".
 
 ## Interpretation
 
-- **Negative basis**: the bond trades cheap relative to CDS — a classic
-  negative-basis arbitrage opportunity (the empirical norm, especially
-  post-2008).
-- **Investment Grade vs High Yield**: compares the basis across rating
-  categories.
+- **Negative basis**: the bond is cheap relative to its CDS. An investor who can
+  borrow at the riskless rate gains by buying the bond and buying CDS protection.
+- **Positive basis**: the opposite trade, which needs a short position in the bond.
+- **Investment Grade and High Yield** are equal-weighted means over bonds.
 
-## Data Sources
+SSW describe the direction of the CDS trade in two ways. Section 3.1 of the
+November 2021 draft has the investor sell CDS contracts when the basis is negative;
+Appendix A.1.7 has the investor buy protection. The appendix is the one that
+hedges the bond, and we follow it.
 
-- **WRDS Markit**: CDS par spreads and RED-CUSIP/ISIN mapping.
-- **WRDS Bond Returns** (`wrdsapps_bondret`): corporate bond prices, yields,
-  and characteristics used to solve each bond's Z-spread.
-- **CRSP Treasury** and the **Fed yield curve**: inputs to the NSS risk-free
-  curve (see "Cross-repo inputs" below).
+## Method
+
+1. **Bonds** (`pull_wrds_bond_ret.py`). From WRDS Bond Returns: senior unsecured
+   (`security_level = 'SEN'`), 1 to 10 years to maturity, more than USD 100,000
+   outstanding, not convertible, month-end price of at least 50, fixed coupon
+   (`ncoups > 0` and `coupon > 0`), and last trade (`t_date`) in the month of the row.
+2. **CDS** (`pull_wrds_markit.py`). Markit par spreads on senior unsecured USD debt
+   of US entities, at 1, 3, 5, 7 and 10 years. The restructuring clause is the market
+   convention of the date: MR to April 8, 2009 and XR after (Bai and Collin-Dufresne,
+   section 3.1). The pull ends in December 2023, so the basis does too.
+3. **Link** (`merge_cds_bond.py`). Each bond gets the RED code that Markit lists for
+   its ISIN. The obligation table holds only a few bonds per entity, so other bonds
+   get the RED code of their issuer (first six characters of the CUSIP). If several
+   codes compete, the one with the most CDS quotes wins. Where both routes give a
+   code, they agree for 94% of bond-months. Known limit: a bond keeps one code for the
+   whole sample, so if an issuer got a new code (a new name, for example), the months
+   under the other code are lost. This costs about 25,000 bond-months, or 6%. Using the
+   code quoted in each month would lower the means by 1 to 2 bps.
+4. **Maturity match**. A cubic spline over the CDS tenors, on the last CDS date of the
+   month, gives the par spread at the bond's maturity. Bonds outside the quoted
+   tenors are dropped (tolerance 3 days), because the spline is not a forecast there.
+5. **Z-spread** (`process_z_spread.py`). Solved from the full price (clean price plus
+   accrued interest), searching from -20% to 200%.
+6. **Basis** (`process_final_product.py`). Unrated bonds are dropped: WRDS files them
+   under High Yield. Bonds rated CCC+ or lower in the month are dropped too, as in the
+   authors' public data. No value is trimmed for its size. The monthly means need at
+   least 5 bonds per rating category, which is our own rule.
+
+## Departures from the paper
+
+| Subject | Paper | Here | Effect |
+|---|---|---|---|
+| Riskless curve | Markit Z-spreads. Bai and Collin-Dufresne use the LIBOR swap curve | Treasury curve | Lowers the basis by about 15 bps on average from January 2010 to October 2016, and by more before the crisis |
+| Bond prices | Markit composite quotes | Month-end TRACE prices of WRDS Bond Returns | More noise from month to month |
+| Dates | Same day for bond and CDS | Last trade in the month against month-end CDS and curve | Using the trade date moves the mean by 0.4 bps (Investment Grade) and 0.6 bps (High Yield) |
+| Putable bonds | Excluded | Not excluded: the bond table has no field for them | Not measured |
+| Bonds rated CCC+ or lower | Not in the paper. The notes to the authors' public data exclude firms rated CCC or below | Excluded by the rating of the bond, not of the firm | Lowers High Yield by about 17 bps from January 2010 to February 2020 |
+
+**How sure are we about the riskless curve?** For Bai and Collin-Dufresne it is
+certain: they name the swap curve. Duffie (1999) also notes that the short Treasury
+rate is not a pure default-free rate and prefers general collateral. SSW do not name
+the curve behind Markit's Z-spread. The data point to swaps: the gap between the
+authors' series and ours moves with the swap spread, and for Investment Grade it
+nearly closes when we measure our spread over swaps (table below). For High Yield it
+narrows from 26 to 11 bps. Changing the curve needs a swap-rate
+source that this repo does not have.
+
+## Check against the paper
+
+**These numbers come from a separate WRDS extract of the same tables, not from the
+data files of this repo.** The final code was run on bonds and CDS from 2010 to 2024
+(XR clause only) and compared with the monthly series that the authors published.
+All means are in basis points.
+
+| Sample | Rating | Ours | Authors | Correlation | Bonds per month |
+|---|---|---|---|---|---|
+| Jan 2010 to Feb 2020 | Investment Grade | -36.6 | -21.5 | 0.60 | 1,984 |
+| | High Yield | -87.0 | -66.0 | 0.83 | 351 |
+| Jan 2010 to Oct 2016 | Investment Grade | -43.7 | -24.1 | 0.55 | 1,873 |
+| | High Yield | -94.0 | -68.1 | 0.74 | 356 |
+| Same, over swaps | Investment Grade | -28.7 | -24.1 | 0.81 | 1,873 |
+| | High Yield | -79.1 | -68.1 | 0.83 | 356 |
+
+**Why bonds rated CCC+ or lower are excluded.** The rule comes from the notes to the
+authors' public data: "Firms rated CCC or below are excluded due to liquidity reasons."
+There is also a reason in the data. Close to default, CDS trades for an upfront payment,
+and a par spread above 100% a year is not a yearly gain that anyone earns. The bonds of
+iHeartCommunications, after its credit event of December 2016, would have moved the High
+Yield mean to +151 bps in that month and +171 bps in the next. The rule does not bring our
+level closer to the authors': the High Yield mean to February 2020 goes from -70.2 to -87.0
+bps, against their -66.0. It does raise the correlation, from 0.61 to 0.83.
+
+Single distressed bonds still matter. One bond of PHH Corporation has a basis of about
+-5,400 bps in March 2020 and lowers the High Yield mean of that month by about 15 bps. No
+source gives a rule to drop it.
+
+"Over swaps" adds the swap spread at the bond's maturity, from the Federal Reserve's
+H.15 swap rates, which end in October 2016. It is an approximation made for this
+check, not an output of the pipeline.
+
+## What was wrong before December 2026
+
+Effects are for 2010 to 2023, with the bonds of the separate extract and the CDS file
+that this repo had (all clauses mixed). Those for 2008-09 are estimates: they use an
+older, partial extract, in which we reconstructed the coupon dates.
+
+- **Few bonds were matched.** Only bonds whose own ISIN is in Markit's obligation
+  table had a CDS spread. With the issuer link the sample grows from 112,172 to
+  about 384,000 bond-months, after all the filters above.
+- **Unsuitable prices were used.** Zero-coupon paper (mostly structured notes) was
+  priced as fixed-rate bonds, and prices were carried forward from trades in earlier
+  months, sometimes years old.
+- **Unrated bonds counted as High Yield**, and bonds rated CCC+ or lower were included.
+- **All restructuring clauses were mixed** in one median spread. This raised CDS spreads
+  by about 1.5 bps on average since 2010.
+- **A cut at 1,000 bps removed genuine values.** Neither paper has one. It also hid
+  the crisis: without it, the High Yield mean of December 2008 goes from about -405 to
+  about -450 bps. What it was meant to remove, CDS curves extrapolated beyond their
+  last tenor, is now removed directly.
+- **The Z-spread search stopped at 20%**, so distressed bonds were lost.
+
+Together, apart from the clause, these take the mean basis from -39 to -31 bps for
+Investment Grade and from -79 to about -78 bps for High Yield. The High Yield mean hardly
+moves because the effects offset each other.
+
+With the rating rule in place, removing the cut changes Investment Grade by 0.2 bps in an
+average month (at most 5) and High Yield by about 2 bps (at most 104, in March 2020). In
+2008-09 it changes High Yield by about 13 bps in an average month. A few distressed bonds
+can still move a monthly High Yield mean: use the bond-level file if you prefer medians or
+trimmed means.
+
+## Data sources
+
+- **WRDS Markit**: CDS par spreads (`markit.CDS2001` to `markit.CDS2023`), RED entities
+  (`markit.redent`) and RED obligations (`markit_red.redobllookup`).
+- **WRDS Bond Returns** (`wrdsapps_bondret.bondret`): bond prices, terms and ratings.
+- **CRSP** (`crsp.stksecurityinfohdr`): company header, for the RED-CRSP link file.
+- **CRSP Treasury** and the **Fed yield curve**: see "Cross-repo inputs".
+
+The outputs derive from licensed WRDS and Markit data. They are restricted and must
+not be redistributed.
 
 ## Cross-repo inputs
 
 The Z-spread step reads two parquet files produced by sibling federated repos,
 and expects them under `_data/`:
 
-- `_data/us_treasury_returns/CRSP_TFZ_with_runness.parquet`
-- `_data/fed_yield_curve/fed_yield_curve_all.parquet`
+- `_data/us_treasury_returns/CRSP_TFZ_with_runness.parquet` (from `crsp_treasury`)
+- `_data/fed_yield_curve/fed_yield_curve_all.parquet` (from `fed_yield_curve`)
 
 Stage them (copy or symlink) from the corresponding sibling repos' `_data/`
 before running `doit`.
 
-## CDS tenors
-
-CDS tenors used for cubic-spline interpolation onto each bond's maturity:
-1-year, 3-year, 5-year, 7-year, 10-year.
-
 ## Outputs
 
-- `ftsfr_cds_bond_basis_aggregated.parquet`: monthly CDS-bond basis (bps)
-  aggregated by rating category (Investment Grade, High Yield).
-- `ftsfr_cds_bond_basis_non_aggregated.parquet`: bond-level CDS-bond basis (bps).
+- `ftsfr_cds_bond_basis_aggregated.parquet`: monthly mean basis (bps) by rating
+  category (Investment Grade, High Yield).
+- `ftsfr_cds_bond_basis_non_aggregated.parquet`: monthly basis (bps) by bond.
+  `unique_id` is the 9-character CUSIP.
+
+Both have the columns `unique_id`, `ds` (last calendar day of the month) and `y`.
 
 ## Requirements
 
-- WRDS account (for Markit CDS and `wrdsapps_bondret`)
+- WRDS account (for Markit CDS, `wrdsapps_bondret` and CRSP)
 - The `finm` package (NSS curve fit / Z-spread; see `requirements.txt`)
 - Python 3.10+
 
 ## Setup
 
-1. Configure WRDS credentials in `~/.pgpass`
+1. Configure WRDS credentials in `~/.pgpass` and set `WRDS_USERNAME` in `.env`
 2. Install dependencies: `pip install -r requirements.txt`
 3. Stage the cross-repo inputs (see above)
-4. Run pipeline: `doit`
+4. Run pipeline: `doit`. After the pulls it takes about 8 minutes and 12 GB of memory
+
+The tests use synthetic bonds and need no licensed data: `python -m pytest tests`.
 
 ## Academic References
 
-This module replicates methodology from:
-
-### Primary Papers
-
-- **Siriwardane, Sunderam, and Wallen** - "Segmented Arbitrage"
-  - Identifies financial constraints explaining persistence of arbitrage opportunities
-
-- **Nozawa (2017)** - "What Drives the Cross-Section of Credit Spreads?"
-  - Analyzes cross-sectional drivers of CDS-bond basis
+- **Siriwardane, Sunderam, and Wallen (2021)** - "Segmented Arbitrage"
+  - Source of the definition, the bond filters and the averages by rating
+- **Bai and Collin-Dufresne (2019)** - "The CDS-Bond Basis"
+  - Source of the restructuring clause; measures the basis over the swap curve
+- **Duffie (1999)** - "Credit Swap Valuation"
+  - Why a CDS spread equals a bond spread over a riskless rate, and which rate
 
 ### Key Findings Replicated
 
-- The CDS-bond basis can exceed 200 basis points during financial stress
-- Arbitrage spreads are correlated across fixed-income markets
-- Balance sheet costs explain persistence of arbitrage opportunities
+- The basis is negative on average since 2010, and more so for High Yield than for
+  Investment Grade
+- It widens in periods of stress: in March 2020 the mean goes from -35 to -182 bps for
+  Investment Grade and from -211 to -312 bps for High Yield
+
+Both are from the separate extract described above.

@@ -1,12 +1,12 @@
 """
 Pull WRDS Bond Returns project data (wrdsapps_bondret.bondret).
 
-This is the corporate-bond panel used by Siriwardane, Sunderam, and Wallen
-(2021) as their primary bond pricing source. We use it instead of the Open
-Source Bond Asset Pricing (OSBAP) panel because the paper requires
-ISIN-level merging into Markit RED codes and pulls Z-spread inputs
-(coupon, accrued interest, next coupon date, day-count basis) that OSBAP
-does not provide.
+Siriwardane, Sunderam, and Wallen price bonds with Markit composite quotes and
+keep, in each month, the bonds that are also in WRDS Bond Returns. We do not
+have the Markit bond quotes, so the prices here are the month-end TRACE prices
+of WRDS Bond Returns. The table also has what a Z-spread needs (coupon, accrued
+interest, next coupon date, day-count basis), which the Open Source Bond Asset
+Pricing (OSBAP) panel does not provide.
 """
 
 import sys
@@ -22,7 +22,7 @@ BASE_DIR = chartbook.env.get_project_root()
 DATA_DIR = BASE_DIR / "_data"
 WRDS_USERNAME = chartbook.env.get("WRDS_USERNAME")
 
-# Paper sample is 2010-2020; user wants the full available WRDS window.
+# The paper's sample is 2010-2020; this is the full available WRDS window.
 START_DATE = pd.Timestamp("2002-07-01")
 END_DATE = pd.Timestamp("2025-06-01")
 MIN_OUTSTANDING_THOUSANDS = 100
@@ -171,7 +171,17 @@ def load_bondret_filtered(data_dir=DATA_DIR):
 
 
 def clean_bondret_for_cds_basis(df: pd.DataFrame) -> pd.DataFrame:
-    """Project-ready bond panel for the CDS-bond basis pipeline."""
+    """
+    Project-ready bond panel for the CDS-bond basis pipeline.
+
+    Two filters are applied here besides those of the SQL query:
+
+    - Fixed-coupon bonds only (ncoups > 0 and coupon > 0). About half of the
+      table is zero-coupon paper, mostly structured notes, whose price is not
+      that of a fixed-rate bond.
+    - The last trade (t_date) must fall in the month of the row. WRDS carries
+      price_eom forward when a bond does not trade, sometimes for years.
+    """
     cols_needed = [
         "date",
         "issue_id",
@@ -190,9 +200,11 @@ def clean_bondret_for_cds_basis(df: pd.DataFrame) -> pd.DataFrame:
         "remcoups",
         "coupacc",
         "price_eom",
+        "t_date",
         "tmt",
         "t_volume",
         "t_dvolume",
+        "rating_num",
         "rating_class",
     ]
     cols_present = [c for c in cols_needed if c in df.columns]
@@ -208,6 +220,12 @@ def clean_bondret_for_cds_basis(df: pd.DataFrame) -> pd.DataFrame:
     ]
     if required_cols:
         cleaned = cleaned.dropna(subset=required_cols)
+
+    cleaned = cleaned[(cleaned["ncoups"] > 0) & (cleaned["coupon"] > 0)]
+    traded_in_month = pd.to_datetime(cleaned["t_date"]).dt.to_period(
+        "M"
+    ) == pd.to_datetime(cleaned["date"]).dt.to_period("M")
+    cleaned = cleaned[traded_in_month]
 
     dedupe_keys = [c for c in ["date", "isin", "issue_id"] if c in cleaned.columns]
     if dedupe_keys:

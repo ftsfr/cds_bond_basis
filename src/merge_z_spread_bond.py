@@ -13,6 +13,7 @@ sys.path.insert(1, "./src/")
 import numpy as np
 import pandas as pd
 
+import gsw2006_yield_curve as yc
 from process_z_spread import calculate_z_spread, get_nss_params_for_date
 import chartbook
 
@@ -54,12 +55,13 @@ def add_z_spread_columns(df: pd.DataFrame, principal: float = 100.0) -> pd.DataF
 
     out = out.dropna(subset=["date", "maturity", "coupon", "price_eom"]).copy()
 
+    df_treasury = yc.load_crsp_treasury_for_fitting()
     nss_cache: dict[pd.Timestamp, np.ndarray] = {}
 
     def _row_zspread(row):
         qd = pd.Timestamp(row["date"])
         if qd not in nss_cache:
-            nss_cache[qd] = get_nss_params_for_date(qd)
+            nss_cache[qd] = get_nss_params_for_date(qd, df_treasury=df_treasury)
 
         coupon_frequency = (
             _safe_coupon_frequency(row["ncoups"]) if "ncoups" in row else 2

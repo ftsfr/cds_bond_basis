@@ -1,12 +1,10 @@
 """
 Merge WRDS bond returns + RED-code mapping + Markit CDS spreads.
 
-ISIN-based bond-to-RED merge with CDS-coverage tie-breaking, then per-(redcode,
-date) cubic-spline interpolation of CDS par spreads onto each bond's
-time-to-maturity.
-
-Replaces the prior issuer_cusip-based merge so the panel can be priced with
-real Z-spreads (which need coupon, nextcoup, etc. from WRDS Bond Returns).
+Each bond gets one RED code: that of its ISIN when the Markit obligation table
+lists it, otherwise that of its issuer (first six characters of the CUSIP). The
+CDS par spreads of the RED code are then interpolated onto the bond's
+time-to-maturity with a cubic spline per (redcode, date).
 """
 
 import sys
@@ -29,6 +27,11 @@ CDS_FILE_NAME = "markit_cds.parquet"
 FINAL_ANALYSIS_FILE_NAME = "Final_data.parquet"
 RED_CODE_FILE_NAME = "RED_and_ISIN_mapping.parquet"
 RED_MERGED_FILE_NAME = "Red_Data.parquet"
+RED_ENTITY_FILE_NAME = "markit_red_crsp_link.parquet"
+
+# A bond with one year left can come out a day or two short of 365 days under
+# 30/360. Beyond this tolerance the CDS curve would be extrapolated.
+TENOR_TOLERANCE_DAYS = 3
 
 
 def _compute_mat_days_from_zspread_convention(df: pd.DataFrame) -> pd.Series:
@@ -46,80 +49,79 @@ def _compute_mat_days_from_zspread_convention(df: pd.DataFrame) -> pd.Series:
     return df.apply(_one_row, axis=1)
 
 
-def merge_red_code_into_bond_treas(bond_treas_df, red_c_df, cds_df=None):
+def cusip_from_isin(isin: pd.Series) -> pd.Series:
     """
-    Merge RED codes into the WRDS bondret panel using ISIN.
+    Nine-character CUSIP inside an ISIN (characters 3 to 11).
 
-    When an ISIN maps to multiple RED codes, prefer the RED code with more
-    Markit CDS observations (tie-broken by RED code ascending). Falls back to
-    "keep first" if no CDS panel is supplied.
+    Only ISINs with the prefix US or CA contain a CUSIP; others give a missing value.
+    """
+    isin = isin.astype(str).str.strip().str.upper()
+    return isin.str[2:11].where(isin.str[:2].isin(["US", "CA"]))
+
+
+def _clean_codes(s: pd.Series) -> pd.Series:
+    """Upper-case codes, with empty and missing values as NaN."""
+    s = s.astype("object").where(s.notna()).str.strip().str.upper()
+    return s.mask(s.isin(["", "NAN", "NONE"]))
+
+
+def _one_red_per_key(map_df: pd.DataFrame, key: str, cds_counts: pd.Series):
+    """Keep one RED code per key: the one with most CDS quotes, then the first in order."""
+    out = map_df[[key, "redcode"]].dropna().drop_duplicates()
+    out = out.assign(n_quotes=out["redcode"].map(cds_counts).fillna(0))
+    out = out.sort_values([key, "n_quotes", "redcode"], ascending=[True, False, True])
+    return out.drop_duplicates(subset=[key], keep="first")[[key, "redcode"]]
+
+
+def merge_red_code_into_bond_treas(bond_treas_df, red_c_df, cds_df, red_entity_df=None):
+    """
+    Give each bond of the WRDS bondret panel one RED code.
+
+    1. The RED code that Markit lists for the bond's ISIN (red_c_df).
+    2. For bonds not listed there, the RED code of the issuer: the first six
+       characters of the CUSIP, matched to those of the listed obligations and
+       to entity_cusip in red_entity_df.
+
+    The obligation table lists a few reference obligations per entity, not every
+    bond, so step 1 alone finds about a quarter of the bonds. If an ISIN or an
+    issuer maps to several RED codes, the one with most Markit CDS quotes is
+    kept (tie-break: RED code ascending). Column red_link says which step
+    matched, "isin" or "issuer". Bonds without a RED code are dropped.
     """
     if "isin" not in bond_treas_df.columns:
         raise ValueError("bond_treas_df must include an 'isin' column.")
     if "isin" not in red_c_df.columns or "redcode" not in red_c_df.columns:
         raise ValueError("red_c_df must include 'isin' and 'redcode' columns.")
 
+    cds_counts = _clean_codes(cds_df["redcode"]).value_counts()
+
+    by_isin = pd.DataFrame(
+        {"isin": _clean_codes(red_c_df["isin"]), "redcode": _clean_codes(red_c_df["redcode"])}
+    )
+    by_issuer = pd.DataFrame(
+        {"issuer_cusip": cusip_from_isin(by_isin["isin"]).str[:6], "redcode": by_isin["redcode"]}
+    )
+    if red_entity_df is not None:
+        entities = pd.DataFrame(
+            {
+                "issuer_cusip": _clean_codes(red_entity_df["entity_cusip"]),
+                "redcode": _clean_codes(red_entity_df["redcode"]),
+            }
+        )
+        by_issuer = pd.concat([by_issuer, entities], ignore_index=True)
+
+    isin_to_red = _one_red_per_key(by_isin, "isin", cds_counts)
+    issuer_to_red = _one_red_per_key(by_issuer, "issuer_cusip", cds_counts)
+
     bond_df = bond_treas_df.copy()
-    map_df = red_c_df[["isin", "redcode"]].copy()
-
-    bond_df["isin"] = bond_df["isin"].astype(str).str.strip().str.upper()
-    map_df["isin"] = map_df["isin"].astype(str).str.strip().str.upper()
-    map_df["redcode"] = map_df["redcode"].astype(str).str.strip().str.upper()
-
-    invalid_isin = {"", "NAN", "NONE"}
-    invalid_red = {"", "NAN", "NONE"}
-
-    bond_df = bond_df[~bond_df["isin"].isin(invalid_isin)]
-    map_df = map_df[
-        (~map_df["isin"].isin(invalid_isin)) & (~map_df["redcode"].isin(invalid_red))
-    ]
-
-    map_df = map_df.drop_duplicates(subset=["isin", "redcode"])
-    isin_multi_red = map_df.groupby("isin")["redcode"].nunique()
-    multi_count = int((isin_multi_red > 1).sum())
-    if multi_count > 0:
-        ambiguous_isins = set(isin_multi_red[isin_multi_red > 1].index)
-        if cds_df is not None and "redcode" in cds_df.columns:
-            red_counts = (
-                cds_df[["redcode"]]
-                .copy()
-                .assign(
-                    redcode=lambda d: d["redcode"].astype(str).str.strip().str.upper()
-                )
-            )
-            red_counts = red_counts[~red_counts["redcode"].isin(invalid_red)]
-            red_counts = (
-                red_counts.groupby("redcode")
-                .size()
-                .reset_index(name="cds_obs_count")
-            )
-
-            map_amb = map_df[map_df["isin"].isin(ambiguous_isins)].copy()
-            map_amb = map_amb.merge(red_counts, on="redcode", how="left")
-            map_amb["cds_obs_count"] = map_amb["cds_obs_count"].fillna(0)
-            map_amb = map_amb.sort_values(
-                ["isin", "cds_obs_count", "redcode"],
-                ascending=[True, False, True],
-            )
-            map_amb = map_amb.drop_duplicates(subset=["isin"], keep="first")
-            map_amb = map_amb[["isin", "redcode"]]
-
-            map_unamb = map_df[~map_df["isin"].isin(ambiguous_isins)]
-            map_df = pd.concat([map_unamb, map_amb], ignore_index=True)
-            warnings.warn(
-                f"{multi_count} ISINs map to multiple RED codes; "
-                "resolved using CDS coverage count (tie-break: redcode ascending)."
-            )
-        else:
-            map_df = map_df.drop_duplicates(subset=["isin"], keep="first")
-            warnings.warn(
-                f"{multi_count} ISINs map to multiple RED codes; "
-                "CDS data not provided, keeping first mapping per ISIN."
-            )
-    else:
-        map_df = map_df.drop_duplicates(subset=["isin"], keep="first")
-
-    merged_df = bond_df.merge(map_df, on="isin", how="inner")
+    bond_df["isin"] = _clean_codes(bond_df["isin"])
+    bond_df = bond_df.dropna(subset=["isin"])
+    issuer_cusip = cusip_from_isin(bond_df["isin"]).str[:6]
+    red_isin = bond_df["isin"].map(isin_to_red.set_index("isin")["redcode"])
+    red_issuer = issuer_cusip.map(issuer_to_red.set_index("issuer_cusip")["redcode"])
+    bond_df["redcode"] = red_isin.fillna(red_issuer)
+    bond_df["red_link"] = np.where(red_isin.notna(), "isin", "issuer")
+    merged_df = bond_df.dropna(subset=["redcode"]).copy()
 
     if {"date", "maturity"}.issubset(merged_df.columns):
         merged_df["date"] = pd.to_datetime(merged_df["date"], errors="coerce")
@@ -134,6 +136,9 @@ def merge_cds_into_bonds(bond_red_df, cds_df):
     Merge CDS par spreads into bond data via per-(redcode, date) cubic spline
     interpolation on tenor. Aligns each bond observation to the latest prior
     CDS quote date in the same month.
+
+    Bonds whose maturity is outside the tenors quoted for their RED code on that
+    date are dropped: a cubic spline is not a forecast of the curve beyond them.
     """
     required_bond_cols = {"date", "redcode", "mat_days"}
     missing_bond = sorted(required_bond_cols.difference(bond_red_df.columns))
@@ -202,9 +207,11 @@ def merge_cds_into_bonds(bond_red_df, cds_df):
     cds_date_set = set(bond_df["cds_date"].unique())
     cds_work = cds_work[cds_work["date"].isin(cds_date_set)].copy()
 
-    c_df_avg = cds_work.groupby(
-        cds_work.columns.difference(["parspread"]).tolist(), as_index=False
-    ).agg({"parspread": "median"})
+    # One quote per tenor: the median over what is left, such as the 2003 and 2014
+    # ISDA definitions of the same restructuring clause.
+    c_df_avg = cds_work.groupby(["redcode", "date", "tenor"], as_index=False).agg(
+        {"parspread": "median"}
+    )
 
     df_unique_count = (
         c_df_avg.groupby(["redcode", "date"])["tenor"].nunique().reset_index()
@@ -274,6 +281,14 @@ def merge_cds_into_bonds(bond_red_df, cds_df):
 
     par_df = add_par_spread_vectorized(bond_df)
     par_df = par_df.dropna(subset=["par_spread"])
+
+    quoted = filtered_cds_df.groupby(["redcode", "date"])["tenor_days"].agg(["min", "max"])
+    quoted = quoted.reindex(pd.MultiIndex.from_frame(par_df[["redcode", "cds_date"]]))
+    inside = (
+        par_df["mat_days"].to_numpy() >= quoted["min"].to_numpy() - TENOR_TOLERANCE_DAYS
+    ) & (par_df["mat_days"].to_numpy() <= quoted["max"].to_numpy() + TENOR_TOLERANCE_DAYS)
+    print(f"Dropped {(~inside).sum()} bond rows with a maturity outside the quoted tenors.")
+    par_df = par_df[inside]
     if "cds_date" in par_df.columns:
         par_df = par_df.drop(columns=["cds_date"])
 
@@ -295,12 +310,18 @@ def main():
     print("Loading data...")
     corp_bonds_data = pd.read_parquet(DATA_DIR / BOND_RED_CODE_FILE_NAME)
     red_data = pd.read_parquet(DATA_DIR / RED_CODE_FILE_NAME)
-    cds_data = pd.read_parquet(DATA_DIR / CDS_FILE_NAME)
+    cds_data = pd.read_parquet(
+        DATA_DIR / CDS_FILE_NAME, columns=["date", "redcode", "tenor", "parspread"]
+    )
+    red_entities = pd.read_parquet(
+        DATA_DIR / RED_ENTITY_FILE_NAME, columns=["redcode", "entity_cusip"]
+    )
 
     print("Merging RED codes into bond data...")
     corp_red_data = merge_red_code_into_bond_treas(
-        corp_bonds_data, red_data, cds_data
+        corp_bonds_data, red_data, cds_data, red_entities
     )
+    print(corp_red_data["red_link"].value_counts().to_string())
     print("Interpolating CDS spreads onto bond maturities...")
     final_data = merge_cds_into_bonds(corp_red_data, cds_data)
 

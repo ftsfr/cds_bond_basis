@@ -1,24 +1,31 @@
 # Paper References for CDS-Bond Basis Module
 
-[Nozawa2017]
-title = "What Drives the Cross-Section of Credit Spreads?"
-authors = "Yoshio Nozawa"
-year = 2017
-description = "The paper investigates what drives the cross-section of credit spreads and CDS-bond basis."
-empirical_facts = [
-    "CDS-bond basis can exceed 200 basis points for some pairs.",
-    "The mispricing is strongly influenced by supply factors such as Treasury debt issuance.",
-]
-data_sources = ["Markit CDS data", "TRACE corporate bond data"]
-
 [Siriwardane2021]
 title = "Segmented Arbitrage"
 authors = "Emil Siriwardane, Adi Sunderam, and Jonathan Wallen"
 year = 2021
-description = "The paper identifies financial constraints that explain the persistence of arbitrage opportunities across multiple fixed-income markets."
+description = "Studies 29 arbitrage trades, among them the CDS-bond basis of investment-grade and high-yield firms. Appendix A.1.7 is the source of our definition of the basis, the bond filters, and the equal-weighted averages."
 empirical_facts = [
-    "CIP deviations, CDS-bond basis, and other arbitrage spreads are correlated.",
-    "Balance sheet costs explain the persistence of arbitrage opportunities.",
-    "Arbitrage spreads are higher during periods of financial stress.",
+    "The average pairwise correlation between arbitrage spreads is low, 0.22.",
+    "The average absolute CDS-bond basis from January 2010 to February 2020 is 22 bps for investment grade and 65 bps for high yield.",
 ]
-data_sources = ["WRDS Markit CDS", "Open Source Bond Asset Pricing"]
+data_sources = ["Markit bond pricing and CDS", "Mergent FISD", "WRDS Bond Returns"]
+
+[Bai2019]
+title = "The CDS-Bond Basis"
+authors = "Jennie Bai and Pierre Collin-Dufresne"
+year = 2019
+description = "Measures the basis against a par-equivalent CDS spread of the bond, with the LIBOR swap curve as the riskless benchmark. Section 3.1 of the working paper is our source for the restructuring clause of each period."
+empirical_facts = [
+    "The basis averaged -7 bps for investment grade before the crisis (January 2006 to June 2007) and -165 bps after the failure of Lehman Brothers (September 2008 to September 2009).",
+    "For high yield the averages over the same periods were 83 bps and -322 bps.",
+]
+data_sources = ["Markit CDS", "Mergent FISD", "TRACE"]
+
+[Duffie1999]
+title = "Credit Swap Valuation"
+authors = "Darrell Duffie"
+year = 1999
+description = "Shows that the CDS spread equals the spread of a par floating-rate note of the same issuer over the default-free floating rate, under ideal conditions. Notes that the short Treasury rate is not a pure default-free rate, and that general collateral repo is a better benchmark."
+empirical_facts = []
+data_sources = []

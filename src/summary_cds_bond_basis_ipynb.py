@@ -3,13 +3,13 @@
 # CDS-Bond Basis: Construction and Comparison to Siriwardane, Sunderam, Wallen (2021)
 
 This notebook documents the construction of the CDS-bond basis used in the
-ftsfr panel and compares the resulting time series to Figure A1g of
+ftsfr panel. The second plot covers the sample of Figure A1g of
 Siriwardane, Sunderam, and Wallen (2021),
 [*Segmented Arbitrage*](https://papers.ssrn.com/sol3/papers.cfm?abstract_id=3960980).
 
 ## Definition
 
-The CDS-bond basis (or arbitrage spread) for firm $i$ at date $t$ and tenor
+The CDS-bond basis for firm $i$ at the end of month $t$ and tenor
 $\\tau$ is
 
 $$
@@ -24,18 +24,30 @@ We construct $FR_{i,t,\\tau}$ as a true Z-spread by solving the no-arbitrage
 pricing equation against the Nelson-Siegel-Svensson Treasury curve fitted on
 the CRSP daily Treasury panel
 ([Gurkaynak, Sack, Wright, 2007](https://doi.org/10.1016/j.jmoneco.2007.06.029)).
-This replaces the earlier ftsfr implementation, which used a duration-matched
-credit spread as a stand-in for the Z-spread.
+The paper takes the Z-spread from Markit. The literature measures the bond spread
+over the LIBOR swap curve, not Treasuries, so our basis is lower than the published
+ones by about the swap spread. The README gives the size of this difference.
 
-## Sample filters (matching the paper)
+## Sample filters
 
-1. Senior unsecured USD-denominated debt with non-missing ISIN
-2. Fixed-rate bonds with maturity between 1 and 10 years
-3. Outstanding principal >= USD 100,000 (`amount_outstanding > 100` in `wrdsapps_bondret.bondret`)
-4. Excludes convertible bonds (`conv = 0`)
-5. Excludes bonds priced below 50 cents on the dollar (`price_eom >= 50`)
-6. CDS curve must have at least two tenors on the same date as the bond
-   observation (otherwise the cubic-spline interpolation is unidentified).
+From the paper:
+
+1. Senior unsecured debt with non-missing ISIN (`security_level = 'SEN'`), and CDS on
+   senior unsecured USD debt of US entities
+2. Fixed-rate bonds (`ncoups > 0` and `coupon > 0`) with maturity between 1 and 10 years
+3. Outstanding principal above USD 100,000 (`amount_outstanding > 100` in `wrdsapps_bondret.bondret`)
+4. No convertible bonds (`conv = 0`)
+5. No bonds priced below 50 cents on the dollar (`price_eom >= 50`)
+
+The paper also excludes putable bonds. We do not, because the bond table has no
+field that marks them.
+
+Our own, because we use month-end TRACE prices and build the matches ourselves:
+
+6. The last trade of the bond is in the month
+7. The bond is rated B- or better in that month. The notes to the authors' public data
+   say that firms rated CCC or below are excluded. No value is trimmed for its size
+8. The CDS curve has at least two tenors, and the bond's maturity lies within them
 
 ## Data flow
 
@@ -47,6 +59,7 @@ pull_wrds_markit.py      -> markit_cds.parquet
 merge_cds_bond.py        -> Final_data.parquet           (bond + interpolated par CDS spread)
 merge_z_spread_bond.py   -> final_data_with_z_spread.parquet
 process_final_product.py -> cds_basis_aggregated.parquet (IG / HY monthly means in bps)
+create_ftsfr_datasets.py -> the two ftsfr_*.parquet files
 ```
 """
 
@@ -109,7 +122,7 @@ plt.show()
 
 # %%
 """
-## Paper replication window (2010-01 to 2020-02) — Figure A1g comparison
+## The paper's sample (2010-01 to 2020-02), to compare with its Figure A1g
 """
 
 # %%
@@ -125,7 +138,7 @@ for rating in ["Investment Grade", "High Yield"]:
     )
     ax.plot(s.index, s.values, label=rating, linewidth=1.2)
 ax.axhline(0, color="black", linewidth=0.8, linestyle="--")
-ax.set_title("CDS-Bond Basis (replication window, paper Figure A1g)")
+ax.set_title("CDS-Bond Basis (sample of Figure A1g in the paper)")
 ax.set_xlabel("Date")
 ax.set_ylabel("Basis (bps)")
 ax.grid(True, linewidth=0.3, alpha=0.7)

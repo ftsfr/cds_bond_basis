@@ -14,6 +14,7 @@ sys.path.insert(1, "./src/")
 import pandas as pd
 
 import chartbook
+from merge_cds_bond import cusip_from_isin
 
 BASE_DIR = chartbook.env.get_project_root()
 DATA_DIR = BASE_DIR / "_data"
@@ -58,19 +59,11 @@ def main():
         f"({len(df_agg_long)} rows, {df_agg_long['unique_id'].nunique()} series)"
     )
 
-    # Bond-level: one series per ISIN (preferred) or cusip, CDS basis in bps.
-    if "isin" in non_agg_df.columns:
-        id_col = "isin"
-    elif "cusip" in non_agg_df.columns:
-        id_col = "cusip"
-    else:
-        raise ValueError(
-            "non-aggregated panel must contain 'isin' or 'cusip' for unique_id."
-        )
-
+    # Bond-level: one series per bond, named by its 9-character CUSIP as in
+    # earlier versions of the file. CDS basis in bps.
     df_nonagg_long = _stack_to_long(
-        non_agg_df,
-        id_col=id_col,
+        non_agg_df.assign(cusip=cusip_from_isin(non_agg_df["isin"])),
+        id_col="cusip",
         value_col="cds_basis_spread_bps",
     )
     df_nonagg_long.to_parquet(

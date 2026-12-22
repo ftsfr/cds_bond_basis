@@ -1,6 +1,6 @@
 [project]
 name = "CDS-Bond Basis"
-description = "CDS-Bond basis (CDS par spread minus the bond's Z-spread, in bps) from the single-name CDS and corporate bond markets"
+description = "Monthly CDS-bond basis (CDS par spread minus the bond's Z-spread over Treasuries, in bps) from the single-name CDS and corporate bond markets"
 contributors = [
     "Jeremy Bejarano",
     "Alex Wang",
@@ -25,7 +25,7 @@ publishable = true
 
 [dataframes.ftsfr_cds_bond_basis_aggregated]
 name = "ftsfr_cds_bond_basis_aggregated"
-description = "Aggregated CDS-Bond basis by rating category"
+description = "Monthly CDS-bond basis by rating category, in basis points. Files built before June 2026 hold an implied riskless rate in percent and must be rebuilt"
 sources = [
     "WRDS Markit",
     "WRDS Bond Returns (wrdsapps_bondret)",
@@ -51,48 +51,51 @@ tags = [
     "credit",
 ]
 access_types = [
-    "WRDS",
-    "Public",
+    "WRDS Subscription",
 ]
-license = "WRDS / Public"
-restrictions = "No"
+license = "WRDS and S&P Global (Markit) subscriptions. Derived from licensed data; not for redistribution"
+restrictions = "Yes"
 pull_method = "Markit CDS and bond returns (wrdsapps_bondret) pulled from WRDS"
 path = "./_data/ftsfr_cds_bond_basis_aggregated.parquet"
 date_col = "ds"
 docs = """
 ## CDS-Bond Basis (Aggregated)
 
-Measures the CDS-bond basis (CDS par spread minus the bond's Z-spread, in bps) from the CDS and corporate bond markets, aggregated by rating category.
+**Data files built before June 2026 must be rebuilt.** They hold an implied riskless rate in percent (bond yield minus CDS spread), not a basis in basis points. The sign and the units both differ. As of December 2026 the present code has not been run on a fresh WRDS pull.
+
+Equal-weighted mean of the CDS-bond basis (CDS par spread minus the bond's Z-spread, in bps) over the bonds of each rating category, at the end of each month. The CDS pull ends in December 2023, so the series do too.
 
 ### Columns
 
 | Column | Description |
 |--------|-------------|
-| unique_id | Rating category (Investment Grade, High Yield) |
-| ds | Date |
+| unique_id | Rating category (Investment Grade, High Yield). Bonds without a rating or rated CCC+ or lower are in neither |
+| ds | Last calendar day of the month |
 | y | CDS-bond basis (basis points) |
 
 ### Methodology
 
 Based on Siriwardane, Sunderam, and Wallen's \"Segmented Arbitrage\". The CDS-bond
-basis is the CDS par spread minus the bond's Z-spread:
+basis is the CDS par spread at the bond's maturity minus the bond's Z-spread:
 $$
 \\text{basis}_{i, t, \\tau} = CDS_{i, t, \\tau} - Z_{i, t, \\tau}
 $$
 
-where $Z$ is solved against a Nelson-Siegel-Svensson (GSW 2006) risk-free curve
-fit each quote date from the CRSP Treasury panel.
+where $Z$ is solved against a Nelson-Siegel-Svensson (GSW 2006) Treasury curve
+fit each month-end from the CRSP Treasury panel. The literature measures the bond
+spread over the LIBOR swap curve instead. This lowers our basis by the swap spread,
+about 15 bps on average from 2010 to October 2016 and more before. See the README.
 
 ### Interpretation
 
-- Negative basis: the bond is cheap relative to CDS; an investor could earn an
-  arbitrage profit by going long the bond and buying CDS protection
+- Negative basis: the bond is cheap relative to CDS; an investor who can borrow at
+  the Treasury rate gains by going long the bond and buying CDS protection
 - Investment Grade vs High Yield compares the basis across rating categories
 """
 
 [dataframes.ftsfr_cds_bond_basis_non_aggregated]
 name = "ftsfr_cds_bond_basis_non_aggregated"
-description = "Bond-level CDS-Bond basis"
+description = "Monthly bond-level CDS-bond basis, in basis points. Files built before June 2026 hold an implied riskless rate in percent and must be rebuilt"
 sources = [
     "WRDS Markit",
     "WRDS Bond Returns (wrdsapps_bondret)",
@@ -118,25 +121,30 @@ tags = [
     "credit",
 ]
 access_types = [
-    "WRDS",
-    "Public",
+    "WRDS Subscription",
 ]
-license = "WRDS / Public"
-restrictions = "No"
+license = "WRDS and S&P Global (Markit) subscriptions. Derived from licensed data; not for redistribution"
+restrictions = "Yes"
 pull_method = "Markit CDS and bond returns (wrdsapps_bondret) pulled from WRDS"
 path = "./_data/ftsfr_cds_bond_basis_non_aggregated.parquet"
 date_col = "ds"
 docs = """
 ## CDS-Bond Basis (Non-Aggregated)
 
-Bond-level CDS-bond basis (CDS par spread minus the bond's Z-spread, in bps).
+**Data files built before June 2026 must be rebuilt.** They hold an implied riskless rate in percent (bond yield minus CDS spread), not a basis in basis points. The sign and the units both differ. As of December 2026 the present code has not been run on a fresh WRDS pull.
+
+Bond-level CDS-bond basis (CDS par spread minus the bond's Z-spread over Treasuries, in
+bps) at the end of each month. The CDS pull ends in December 2023, so the series do too.
+Only bonds rated B- or better are included. No value is trimmed for its size: a
+distressed bond can have a basis of thousands of basis points. See the README for the
+method.
 
 ### Columns
 
 | Column | Description |
 |--------|-------------|
-| unique_id | Bond identifier |
-| ds | Date |
+| unique_id | 9-character CUSIP of the bond |
+| ds | Last calendar day of the month |
 | y | CDS-bond basis (basis points) |
 
 ### Data Sources
@@ -159,22 +167,26 @@ tags = [
 ]
 publications = [
     "Siriwardane, Sunderam, and Wallen - Segmented Arbitrage",
-    "Nozawa (2017) - What Drives the Cross-Section of Credit Spreads?",
+    "Bai and Collin-Dufresne (2019) - The CDS-Bond Basis",
+    "Duffie (1999) - Credit Swap Valuation",
 ]
 docs = """
 ## CDS-Bond Basis Replication
 
-This chart shows the CDS-bond basis (CDS par spread minus the bond's Z-spread, in
-basis points), aggregated by rating category.
+**Data files built before June 2026 must be rebuilt.** They hold an implied riskless rate in percent (bond yield minus CDS spread), not a basis in basis points. The sign and the units both differ. As of December 2026 the present code has not been run on a fresh WRDS pull.
+
+This chart shows the monthly CDS-bond basis (CDS par spread minus the bond's Z-spread
+over Treasuries, in basis points), averaged by rating category.
 
 ### Methodology
 
 Based on Siriwardane, Sunderam, and Wallen's \"Segmented Arbitrage\" methodology.
-The bond Z-spread is solved against a Nelson-Siegel-Svensson (GSW 2006) risk-free
-curve fit each quote date from the CRSP Treasury panel.
+The bond Z-spread is solved against a Nelson-Siegel-Svensson (GSW 2006) Treasury
+curve fit each month-end from the CRSP Treasury panel, not the swap curve that the
+literature uses. The README gives the size of the difference.
 
 ### Interpretation
 
-- A negative basis indicates the bond is cheap relative to CDS (negative-basis arbitrage)
+- A negative basis indicates the bond is cheap relative to CDS
 - Investment Grade vs High Yield comparison shows the basis across rating categories
 """

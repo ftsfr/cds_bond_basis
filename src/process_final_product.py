@@ -7,8 +7,8 @@ Produces:
 - bond-level processed panel
 - IG / HY aggregates (mean basis by date)
 - summary statistics table
-- IG vs HY time-series plot (basis in bps), matching Figure A1g of
-  Siriwardane, Sunderam, Wallen (2021).
+- IG vs HY time-series plot (basis in bps), to compare with Figure A1g of
+  Siriwardane, Sunderam, Wallen (2021)
 """
 
 import sys
@@ -41,6 +41,12 @@ ANALYSIS_PERIODS = [
 ]
 
 
+# WRDS rating_num: 16 is B-, 17 is CCC+, 22 is D. The notes to the authors' public
+# data say: "Firms rated CCC or below are excluded due to liquidity reasons." We
+# apply this to the rating of the bond in the same month.
+MAX_RATING_NUM = 16
+
+
 def _rating_bucket_from_rating_class(s: pd.Series) -> pd.Series:
     """Map rating_class labels to High Yield / Investment Grade buckets."""
     out = pd.Series(index=s.index, dtype="object")
@@ -50,26 +56,18 @@ def _rating_bucket_from_rating_class(s: pd.Series) -> pd.Series:
     return out
 
 
-def process_cb_spread(
-    df: pd.DataFrame,
-    z_spread_bound_abs: float = 0.19,
-    basis_clip_bps: float = 1000.0,
-) -> pd.DataFrame:
+def process_cb_spread(df: pd.DataFrame) -> pd.DataFrame:
     """
     Compute CDS basis spread from the merged + z-spread panel.
 
-    Required: date, par_spread, z_spread. Optional but expected: rating_class.
+    Required: date, par_spread, z_spread, rating_class, rating_num.
 
-    Two outlier filters are applied to remove bad bond observations:
-    - rows where the Z-spread solver hit the brentq +/- bound
-      (|z_spread| >= z_spread_bound_abs) are dropped, since those are
-      failed fits rather than genuine spreads;
-    - rows where the resulting basis magnitude exceeds basis_clip_bps
-      bps are dropped (typically driven by spline extrapolation of CDS
-      par spreads to bonds whose maturity sits at the edge of the
-      [1Y, 10Y] CDS tenor grid).
+    Rows are dropped if the basis cannot be computed (no root for the Z-spread,
+    no CDS spread), if the bond has no rating, or if it is rated CCC+ or lower
+    (see MAX_RATING_NUM). WRDS gives unrated bonds the class 1.HY, so High Yield
+    would otherwise include them. No row is dropped for the size of its basis.
     """
-    required = {"date", "par_spread", "z_spread"}
+    required = {"date", "par_spread", "z_spread", "rating_class", "rating_num"}
     missing = sorted(required.difference(df.columns))
     if missing:
         raise ValueError(f"Missing required columns: {missing}")
@@ -79,22 +77,13 @@ def process_cb_spread(
     out["par_spread"] = pd.to_numeric(out["par_spread"], errors="coerce")
     out["z_spread"] = pd.to_numeric(out["z_spread"], errors="coerce")
 
-    # Drop Z-spread fits at the brentq boundary -- these are failed fits.
-    out = out[out["z_spread"].abs() < z_spread_bound_abs]
-
     out["cds_basis_spread"] = out["par_spread"] - out["z_spread"]
     out["cds_basis_spread_bps"] = out["cds_basis_spread"] * 10000.0
 
-    # Implied risk-free rate (kept for backward compatibility with older notebooks).
-    out["rfr"] = out["cds_basis_spread"] * 100.0
+    out["c_rating"] = _rating_bucket_from_rating_class(out["rating_class"])
 
-    if "rating_class" in out.columns:
-        out["c_rating"] = _rating_bucket_from_rating_class(out["rating_class"])
-    else:
-        out["c_rating"] = pd.NA
-
-    out = out.dropna(subset=["date", "cds_basis_spread", "c_rating"])
-    out = out[out["cds_basis_spread_bps"].abs() <= basis_clip_bps]
+    out = out.dropna(subset=["date", "cds_basis_spread", "c_rating", "rating_num"])
+    out = out[out["rating_num"] <= MAX_RATING_NUM]
     return out.reset_index(drop=True)
 
 
@@ -115,7 +104,6 @@ def output_cb_final_products(df: pd.DataFrame, min_bonds_per_date: int = 5):
         .agg(
             cds_basis_spread=("cds_basis_spread", "mean"),
             cds_basis_spread_bps=("cds_basis_spread_bps", "mean"),
-            rfr=("rfr", "mean"),
             n_bonds=("cds_basis_spread", "size"),
         )
         .sort_values(["date", "c_rating"])
@@ -126,11 +114,11 @@ def output_cb_final_products(df: pd.DataFrame, min_bonds_per_date: int = 5):
     id_col = "isin" if "isin" in work.columns else ("cusip" if "cusip" in work.columns else None)
     if id_col is None:
         non_agg_df = work[
-            ["date", "cds_basis_spread", "cds_basis_spread_bps", "rfr", "c_rating"]
+            ["date", "cds_basis_spread", "cds_basis_spread_bps", "c_rating"]
         ].copy()
     else:
         non_agg_df = work[
-            [id_col, "date", "cds_basis_spread", "cds_basis_spread_bps", "rfr", "c_rating"]
+            [id_col, "date", "cds_basis_spread", "cds_basis_spread_bps", "c_rating"]
         ].copy()
 
     return agg_df, non_agg_df

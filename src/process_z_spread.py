@@ -6,7 +6,10 @@ that reprices observed bond cash flows off the fitted NSS Treasury curve:
 
     Price_obs = sum_i CF_i * DF_tsy(t_i; theta) * exp(-z * t_i)
 
-This is the "FR_{i,t,tau}" object in Siriwardane, Sunderam, Wallen (2021).
+It stands in for FR_{i,t,tau}, the floating-rate spread of Siriwardane, Sunderam,
+Wallen (2021). They take the Z-spread that Markit computes. Ours is over
+Treasuries, while the literature measures the bond spread over the LIBOR swap
+curve, so our spread is higher and our basis lower; see the README.
 The CDS-bond basis is then par_spread - z_spread.
 """
 
@@ -30,6 +33,13 @@ DATA_DIR = BASE_DIR / "_data"
 # needed to back out a Fed-fitted Treasury curve when the CRSP NSS fit is
 # pathological (e.g., produces 25% spot rates on certain dates).
 FED_CURVE_PATH = DATA_DIR / "fed_yield_curve" / "fed_yield_curve_all.parquet"
+
+
+# Range in which the Z-spread is searched. The upper end of 200% is above the
+# spread of any bond that costs at least 50 and has a year or more to run, so
+# that distressed bonds are solved. If there is no root, the row has no spread.
+Z_LOWER = -0.20
+Z_UPPER = 2.00
 
 
 def _to_timestamp(x):
@@ -184,8 +194,8 @@ def calculate_z_spread(
     coupon_is_percent=True,
     price_is_clean=False,
     accrued_interest=None,
-    z_lower=-0.20,
-    z_upper=0.20,
+    z_lower=Z_LOWER,
+    z_upper=Z_UPPER,
 ):
     """Solve for z-spread that matches the observed bond price."""
     obs_price = float(observed_price)

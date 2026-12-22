@@ -19,12 +19,21 @@ WRDS_USERNAME = chartbook.env.get("WRDS_USERNAME")
 START_DATE = pd.Timestamp("1925-01-01")
 END_DATE = pd.Timestamp("2024-01-01")
 
+# Restructuring clause of the US market convention: Modified Restructuring (MR)
+# until April 8, 2009, and No Restructuring (XR) afterwards. Source: Bai and
+# Collin-Dufresne, "The CDS-Bond Basis", section 3.1, on the convention. (They
+# themselves keep MR throughout, but their sample ends in September 2009.)
+# Values of docclause in the Markit tables: CR, CR14, MM, MM14, MR, MR14, XR,
+# XR14, where 14 marks the 2014 ISDA definitions.
+LAST_MR_DATE = "2009-04-08"
+
 
 def get_cds_data_as_dict(wrds_username=WRDS_USERNAME):
     """
     Connects to a WRDS (Wharton Research Data Services) database and fetches Credit Default Swap (CDS) data
     for each year from 2001 to 2023 from tables named `markit.CDS{year}`. The data fetched includes the date,
-    ticker, and parspread where the tenor is '5Y' and the country is 'United States'. The fetched data for each
+    ticker, and parspread of senior unsecured USD contracts on US entities, with tenors from 1Y to 10Y and the
+    restructuring clause that is standard on the date (see LAST_MR_DATE). The fetched data for each
     year is stored in a dictionary with the year as the key. The function finally returns this dictionary.
 
     Returns:
@@ -42,6 +51,7 @@ def get_cds_data_as_dict(wrds_username=WRDS_USERNAME):
             RedCode, -- The RED Code for identification of the entity.
             parspread, -- The par spread associated to the contributed CDS curve.
             tenor,
+            docclause, -- The restructuring clause of the contract.
             country
         FROM
             {table_name}
@@ -49,6 +59,10 @@ def get_cds_data_as_dict(wrds_username=WRDS_USERNAME):
             country = 'United States' AND
             currency = 'USD' AND
             tier = 'SNRFOR' AND -- Senior Unsecured Debt
+            (
+                (date <= '{LAST_MR_DATE}' AND docclause LIKE 'MR%%') OR
+                (date > '{LAST_MR_DATE}' AND docclause LIKE 'XR%%')
+            ) AND
             tenor IN ('1Y', '3Y', '5Y', '7Y', '10Y')
         """
         cds_data[year] = db.raw_sql(query, date_cols=["date"])

@@ -123,6 +123,7 @@ def task_process_pipeline():
             DATA_DIR / "wrds_bondret_project.parquet",
             DATA_DIR / "RED_and_ISIN_mapping.parquet",
             DATA_DIR / "markit_cds.parquet",
+            DATA_DIR / "markit_red_crsp_link.parquet",
             DATA_DIR / "us_treasury_returns" / "CRSP_TFZ_with_runness.parquet",
             DATA_DIR / "fed_yield_curve" / "fed_yield_curve_all.parquet",
         ],
@@ -144,6 +145,7 @@ def task_calc():
         "task_dep": ["process_pipeline"],
         "file_dep": [
             "src/create_ftsfr_datasets.py",
+            "src/merge_cds_bond.py",
             DATA_DIR / "cds_basis_aggregated.parquet",
             DATA_DIR / "cds_basis_non_aggregated.parquet",
         ],

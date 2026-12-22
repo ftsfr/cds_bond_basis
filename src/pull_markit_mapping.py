@@ -9,30 +9,17 @@ from pathlib import Path
 
 sys.path.insert(1, "./src/")
 
-import pandas as pd
-import wrds
 import chartbook
 
 BASE_DIR = chartbook.env.get_project_root()
 DATA_DIR = BASE_DIR / "_data"
-WRDS_USERNAME = chartbook.env.get("WRDS_USERNAME")
-START_DATE = pd.Timestamp("1925-01-01")
-END_DATE = pd.Timestamp("2024-01-01")
 
 
-def get_mapping(wrds_username=WRDS_USERNAME):
+def get_mapping(db):
     """
-    Connects to a WRDS (Wharton Research Data Services) database and fetches data from Markit
-    from the table named `markit_red.redobllookup`. The data fetched includes the mapping between ISIN
-    and REDCODE for our bond&CDS pairs of interest.
-
-    Returns:
-        dict: A dictionary where each key is a year from 2001 to 2023 and each value is a DataFrame containing
-        the date, ticker, and parspread for that year.
+    Fetch the ISIN and RED code of senior unsecured obligations from the Markit
+    table `markit_red.redobllookup`. `db` is an open WRDS connection.
     """
-    db = wrds.Connection(wrds_username=wrds_username)
-    bond_data = {}
-
     table_name = "markit_red.redobllookup"
     query = f"""
     SELECT
@@ -47,11 +34,10 @@ def get_mapping(wrds_username=WRDS_USERNAME):
     WHERE
         (a.tier = 'SNRFOR')
     """
-    bond_data = db.raw_sql(query, date_cols=["date"])
-    return bond_data
+    return db.raw_sql(query)
 
 
-if __name__ == "__main__":
-    combined_df = get_mapping(wrds_username=WRDS_USERNAME)
+def main(db):
+    combined_df = get_mapping(db)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     combined_df.to_parquet(DATA_DIR / "RED_and_ISIN_mapping.parquet")

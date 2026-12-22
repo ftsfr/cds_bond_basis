@@ -9,15 +9,11 @@ from pathlib import Path
 sys.path.insert(1, "./src/")
 
 import pandas as pd
-import wrds
 from thefuzz import fuzz
 import chartbook
 
 BASE_DIR = chartbook.env.get_project_root()
 DATA_DIR = BASE_DIR / "_data"
-WRDS_USERNAME = chartbook.env.get("WRDS_USERNAME")
-START_DATE = pd.Timestamp("1925-01-01")
-END_DATE = pd.Timestamp("2024-01-01")
 
 # Restructuring clause of the US market convention: Modified Restructuring (MR)
 # until April 8, 2009, and No Restructuring (XR) afterwards. Source: Bai and
@@ -28,9 +24,9 @@ END_DATE = pd.Timestamp("2024-01-01")
 LAST_MR_DATE = "2009-04-08"
 
 
-def get_cds_data_as_dict(wrds_username=WRDS_USERNAME):
+def get_cds_data_as_dict(db):
     """
-    Connects to a WRDS (Wharton Research Data Services) database and fetches Credit Default Swap (CDS) data
+    Fetches Credit Default Swap (CDS) data over the open WRDS connection `db`
     for each year from 2001 to 2023 from tables named `markit.CDS{year}`. The data fetched includes the date,
     ticker, and parspread of senior unsecured USD contracts on US entities, with tenors from 1Y to 10Y and the
     restructuring clause that is standard on the date (see LAST_MR_DATE). The fetched data for each
@@ -40,7 +36,6 @@ def get_cds_data_as_dict(wrds_username=WRDS_USERNAME):
         dict: A dictionary where each key is a year from 2001 to 2023 and each value is a DataFrame containing
         the date, ticker, and parspread for that year.
     """
-    db = wrds.Connection(wrds_username=wrds_username)
     cds_data = {}
     for year in range(2001, 2024):  # Loop from 2001 to 2023
         table_name = f"markit.CDS{year}"  # Generate table name dynamically
@@ -66,6 +61,7 @@ def get_cds_data_as_dict(wrds_username=WRDS_USERNAME):
             tenor IN ('1Y', '3Y', '5Y', '7Y', '10Y')
         """
         cds_data[year] = db.raw_sql(query, date_cols=["date"])
+        print(f"Finished {table_name}: {len(cds_data[year])} rows", flush=True)
     return cds_data
 
 
@@ -96,18 +92,17 @@ def combine_cds_data(cds_data: dict) -> pd.DataFrame:
     return combined_df
 
 
-def pull_cds_data(wrds_username=WRDS_USERNAME):
-    cds_data = get_cds_data_as_dict(wrds_username=wrds_username)
+def pull_cds_data(db):
+    cds_data = get_cds_data_as_dict(db)
     combined_df = combine_cds_data(cds_data)
     return combined_df
 
 
-def get_value_counts(variable, wrds_username=WRDS_USERNAME):
+def get_value_counts(db, variable):
     """
     Retrieves all unique values across all Markit CDS tables
     and counts their total frequency of occurrence.
     """
-    db = wrds.Connection(wrds_username=wrds_username)
     yearly_counts = []
 
     for year in range(2001, 2024):
@@ -132,7 +127,7 @@ def get_value_counts(variable, wrds_username=WRDS_USERNAME):
     return total_counts.sort_values("count", ascending=False)
 
 
-def pull_markit_red_crsp_link(wrds_username=WRDS_USERNAME):
+def pull_markit_red_crsp_link(db):
     """
     Link Markit RED data with CRSP data.
 
@@ -144,10 +139,8 @@ def pull_markit_red_crsp_link(wrds_username=WRDS_USERNAME):
     which is a fuzzy match between the two company names. A nameRatio of 100 is a perfect match.
     I recommend that you at least require a nameRatio of 50.
     """
-    conn = wrds.Connection(wrds_username=wrds_username)
-
     ### Get red entity information
-    redent = conn.get_table(library="markit", table="redent")
+    redent = db.get_table(library="markit", table="redent")
 
     # Quick check to confirm that it is the header information
     redcnt = (
@@ -161,7 +154,7 @@ def pull_markit_red_crsp_link(wrds_username=WRDS_USERNAME):
     )
 
     ### Get information from CRSP header table
-    crspHdr = conn.raw_sql(
+    crspHdr = db.raw_sql(
         """SELECT
             permno, permco, hdrcusip, ticker, issuernm
         FROM
@@ -242,13 +235,17 @@ def load_cds_subsetted_to_crsp(data_dir=DATA_DIR):
     return pd.read_parquet(path)
 
 
-if __name__ == "__main__":
-    cds_data = pull_cds_data(wrds_username=WRDS_USERNAME)
+def pull_link(db):
+    """Pull the RED-CRSP link and save it."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    cds_data.to_parquet(DATA_DIR / "markit_cds.parquet")
-
-    cds_crsp_link = pull_markit_red_crsp_link(wrds_username=WRDS_USERNAME)
+    cds_crsp_link = pull_markit_red_crsp_link(db)
     cds_crsp_link.to_parquet(DATA_DIR / "markit_red_crsp_link.parquet")
 
-    cds_crsp_merged = right_merge_cds_crsp(cds_data, cds_crsp_link, ratio_threshold=50)
+
+def pull_cds(db):
+    """Pull the CDS spreads and save them, with the subset linked to CRSP. Needs pull_link."""
+    cds_data = pull_cds_data(db)
+    cds_data.to_parquet(DATA_DIR / "markit_cds.parquet")
+
+    cds_crsp_merged = right_merge_cds_crsp(cds_data, load_cds_crsp_link(), ratio_threshold=50)
     cds_crsp_merged.to_parquet(DATA_DIR / "markit_cds_subsetted_to_crsp.parquet")

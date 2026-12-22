@@ -44,6 +44,9 @@ def load_crsp_treasury_for_fitting() -> pd.DataFrame:
     # finm's GSW filters / NSS fit expect a column literally named "price".
     if "price" not in df.columns and "price_dirty" in df.columns:
         df = df.rename(columns={"price_dirty": "price"})
+    # Nullable numbers (Float64) break the optimizer when it tries extreme parameters.
+    numbers = df.select_dtypes("Float64").columns
+    df = df.astype({col: "float64" for col in numbers})
     df = gurkaynak_sack_wright_filters(df)
     return df
 

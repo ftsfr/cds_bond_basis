@@ -15,12 +15,10 @@ from pathlib import Path
 sys.path.insert(1, "./src/")
 
 import pandas as pd
-import wrds
 import chartbook
 
 BASE_DIR = chartbook.env.get_project_root()
 DATA_DIR = BASE_DIR / "_data"
-WRDS_USERNAME = chartbook.env.get("WRDS_USERNAME")
 
 # The paper's sample is 2010-2020; this is the full available WRDS window.
 START_DATE = pd.Timestamp("2002-07-01")
@@ -46,14 +44,12 @@ def _get_where_clauses(year, start_date, end_date):
     ]
 
 
-def get_bondret_data_as_dict(
-    wrds_username=WRDS_USERNAME,
-    start_date=START_DATE,
-    end_date=END_DATE,
-):
-    """Pull WRDS Bond Returns data year-by-year and return as {year: df}."""
-    db = wrds.Connection(wrds_username=wrds_username)
+def get_bondret_data_as_dict(db, start_date=START_DATE, end_date=END_DATE):
+    """
+    Pull WRDS Bond Returns data year-by-year and return as {year: df}.
 
+    `db` is an open WRDS connection.
+    """
     yearly_data = {}
     for year in range(start_date.year, end_date.year + 1):
         print(f"Pulling wrdsapps_bondret.bondret for {year}...", flush=True)
@@ -152,15 +148,9 @@ def combine_bondret_data(bondret_data):
     return pd.concat(list(bondret_data.values()), ignore_index=True)
 
 
-def pull_bondret_data(
-    wrds_username=WRDS_USERNAME,
-    start_date=START_DATE,
-    end_date=END_DATE,
-):
+def pull_bondret_data(db, start_date=START_DATE, end_date=END_DATE):
     """Pull and combine."""
-    data_by_year = get_bondret_data_as_dict(
-        wrds_username=wrds_username, start_date=start_date, end_date=end_date
-    )
+    data_by_year = get_bondret_data_as_dict(db, start_date=start_date, end_date=end_date)
     return combine_bondret_data(data_by_year)
 
 
@@ -244,9 +234,9 @@ def load_bondret_project(data_dir=DATA_DIR):
     return pd.read_parquet(path)
 
 
-def main():
+def main(db):
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    df_full = pull_bondret_data(wrds_username=WRDS_USERNAME)
+    df_full = pull_bondret_data(db)
     out_full_path = DATA_DIR / "wrds_bondret_filtered.parquet"
     df_full.to_parquet(out_full_path)
     print(
@@ -262,6 +252,3 @@ def main():
         flush=True,
     )
 
-
-if __name__ == "__main__":
-    main()

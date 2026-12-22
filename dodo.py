@@ -55,49 +55,27 @@ def task_config():
     }
 
 
-def task_pull_wrds_bond_ret():
-    """Pull WRDS Bond Returns panel (wrdsapps_bondret.bondret)."""
+def task_pull_wrds():
+    """Pull bonds, CDS spreads and RED codes from WRDS, over one login (one Duo request)."""
     targets = [
         DATA_DIR / "wrds_bondret_filtered.parquet",
         DATA_DIR / "wrds_bondret_project.parquet",
-    ]
-    return {
-        "actions": ["python src/pull_wrds_bond_ret.py"],
-        "verbosity": 2,
-        "task_dep": ["config"],
-        "file_dep": ["src/pull_wrds_bond_ret.py"],
-        "targets": targets,
-        "uptodate": [all(t.exists() for t in targets)],
-    }
-
-
-def task_pull_wrds_markit():
-    """Pull Markit CDS data from WRDS."""
-    targets = [
         DATA_DIR / "markit_cds.parquet",
         DATA_DIR / "markit_red_crsp_link.parquet",
         DATA_DIR / "markit_cds_subsetted_to_crsp.parquet",
-    ]
-    return {
-        "actions": ["python src/pull_wrds_markit.py"],
-        "verbosity": 2,
-        "task_dep": ["config"],
-        "file_dep": ["src/pull_wrds_markit.py"],
-        "targets": targets,
-        "uptodate": [all(t.exists() for t in targets)],
-    }
-
-
-def task_pull_markit_mapping():
-    """Pull RED-ISIN mapping from WRDS."""
-    targets = [
         DATA_DIR / "RED_and_ISIN_mapping.parquet",
     ]
     return {
-        "actions": ["python src/pull_markit_mapping.py"],
+        "actions": ["python src/pull_wrds.py"],
         "verbosity": 2,
         "task_dep": ["config"],
-        "file_dep": ["src/pull_markit_mapping.py"],
+        "file_dep": [
+            "src/pull_wrds.py",
+            "src/wrds_once.py",
+            "src/pull_wrds_bond_ret.py",
+            "src/pull_wrds_markit.py",
+            "src/pull_markit_mapping.py",
+        ],
         "targets": targets,
         "uptodate": [all(t.exists() for t in targets)],
     }
@@ -108,11 +86,7 @@ def task_process_pipeline():
     return {
         "actions": ["python src/process_pipeline.py"],
         "verbosity": 2,
-        "task_dep": [
-            "pull_wrds_bond_ret",
-            "pull_wrds_markit",
-            "pull_markit_mapping",
-        ],
+        "task_dep": ["pull_wrds"],
         "file_dep": [
             "src/process_pipeline.py",
             "src/merge_cds_bond.py",

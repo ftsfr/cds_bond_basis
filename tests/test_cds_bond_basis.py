@@ -242,3 +242,13 @@ def test_published_id_is_the_nine_character_cusip():
     )
     assert list(out.columns) == ["unique_id", "ds", "y"]
     assert out["unique_id"].tolist() == ["111111AA1"]
+
+
+def test_treasury_panel_with_nullable_numbers_is_converted(tmp_path, monkeypatch):
+    import gsw2006_yield_curve as yc
+
+    panel = pd.DataFrame({"price_dirty": pd.array([100.0, 101.0], dtype="Float64")})
+    panel.to_parquet(tmp_path / "panel.parquet")
+    monkeypatch.setattr(yc, "CRSP_TREASURY_PATH", tmp_path / "panel.parquet")
+    monkeypatch.setattr(yc, "gurkaynak_sack_wright_filters", lambda df: df)
+    assert yc.load_crsp_treasury_for_fitting()["price"].dtype == "float64"

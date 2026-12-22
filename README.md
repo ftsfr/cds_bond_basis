@@ -2,13 +2,10 @@
 
 The CDS-bond basis measured from the single-name CDS and corporate bond markets.
 
-> **Data files built before June 2026 must be rebuilt.** They hold an implied
-> riskless rate in percent (bond yield minus CDS spread), not a basis in basis
-> points. The sign and the units both differ: 3.5 in an old file is a rate of 3.5%,
-> not a basis of 3.5 bps.
->
-> As of December 2026 the present code has not been run on a fresh WRDS pull. The
-> numbers under "Check against the paper" come from a separate extract.
+> **Data files built before December 22, 2026 should be replaced.** They hold an implied
+> riskless rate in percent (bond yield minus CDS spread), not a basis in basis points.
+> The data were rebuilt with the present code from a WRDS pull of that date: July 2002 to
+> December 2023, 524,576 bond-months of 10,991 bonds.
 
 ## Overview
 
@@ -89,19 +86,27 @@ source that this repo does not have.
 
 ## Check against the paper
 
-**These numbers come from a separate WRDS extract of the same tables, not from the
-data files of this repo.** The final code was run on bonds and CDS from 2010 to 2024
-(XR clause only) and compared with the monthly series that the authors published.
-All means are in basis points.
+Our series against the monthly ones that the authors published. All means are in basis
+points.
 
 | Sample | Rating | Ours | Authors | Correlation | Bonds per month |
 |---|---|---|---|---|---|
-| Jan 2010 to Feb 2020 | Investment Grade | -36.6 | -21.5 | 0.60 | 1,984 |
-| | High Yield | -87.0 | -66.0 | 0.83 | 351 |
-| Jan 2010 to Oct 2016 | Investment Grade | -43.7 | -24.1 | 0.55 | 1,873 |
-| | High Yield | -94.0 | -68.1 | 0.74 | 356 |
-| Same, over swaps | Investment Grade | -28.7 | -24.1 | 0.81 | 1,873 |
+| Jan 2010 to Feb 2020 | Investment Grade | -36.9 | -21.5 | 0.60 | 2,011 |
+| | High Yield | -87.0 | -66.0 | 0.83 | 348 |
+| Jan 2010 to Oct 2016 | Investment Grade | -44.2 | -24.1 | 0.56 | 1,942 |
+| | High Yield | -94.8 | -68.1 | 0.76 | 362 |
+| Same, over swaps (approximate) | Investment Grade | -28.7 | -24.1 | 0.81 | 1,873 |
 | | High Yield | -79.1 | -68.1 | 0.83 | 356 |
+| Jan 2003 to Dec 2009 | Investment Grade | -86.2 | -23.4 | 0.89 | 1,282 |
+| | High Yield | -80.2 | -6.4 | 0.82 | 275 |
+
+**Before 2010 our level is much lower than the authors'**, by about 60 to 75 bps, although the
+two series move together. The Treasury curve explains part of this, because swap spreads were wider
+then. We have not measured how much. The paper's sample starts in 2010.
+
+The two rows over swaps, and the effects of single choices given elsewhere in this file, come from a
+separate WRDS extract of the same tables, 2010 to 2024. On the months that both cover, the extract
+and the present data differ by 0.4 bps (Investment Grade) and 1.5 bps (High Yield) on average.
 
 **Why bonds rated CCC+ or lower are excluded.** The rule comes from the notes to the
 authors' public data: "Firms rated CCC or below are excluded due to liquidity reasons."
@@ -203,6 +208,10 @@ Both have the columns `unique_id`, `ds` (last calendar day of the month) and `y`
 3. Stage the cross-repo inputs (see above)
 4. Run pipeline: `doit`. After the pulls it takes about 8 minutes and 12 GB of memory
 
+The pull logs in to WRDS **once** (`src/pull_wrds.py`), so it sends one Duo request. If the login
+fails or the connection is lost, it stops and does not try again: several requests in a row can
+lock the account. Find the cause before running `doit` again.
+
 The tests use synthetic bonds and need no licensed data: `python -m pytest tests`.
 
 ## Academic References
@@ -218,7 +227,6 @@ The tests use synthetic bonds and need no licensed data: `python -m pytest tests
 
 - The basis is negative on average since 2010, and more so for High Yield than for
   Investment Grade
-- It widens in periods of stress: in March 2020 the mean goes from -35 to -182 bps for
-  Investment Grade and from -211 to -312 bps for High Yield
-
-Both are from the separate extract described above.
+- It widens in periods of stress: in March 2020 the mean goes from -36 to -181 bps for
+  Investment Grade and from -214 to -314 bps for High Yield. The widest months are
+  November 2008 for Investment Grade (-307) and December 2008 for High Yield (-521)

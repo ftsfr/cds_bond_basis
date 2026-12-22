@@ -167,11 +167,19 @@ not be redistributed.
 The Z-spread step reads two parquet files produced by sibling federated repos,
 and expects them under `_data/`:
 
-- `_data/us_treasury_returns/CRSP_TFZ_with_runness.parquet` (from `crsp_treasury`)
+- `_data/us_treasury_returns/CRSP_TFZ_with_runness.parquet`: a copy of
+  `crsp_treasury_daily.parquet` from `crsp_treasury`, which no longer writes a
+  file with the old name
 - `_data/fed_yield_curve/fed_yield_curve_all.parquet` (from `fed_yield_curve`)
 
-Stage them (copy or symlink) from the corresponding sibling repos' `_data/`
-before running `doit`.
+Before running `doit`, copy them from the sibling repos (run this from the root
+of this repo):
+
+```bash
+mkdir -p _data/us_treasury_returns _data/fed_yield_curve
+cp ../crsp_treasury/_data/crsp_treasury_daily.parquet _data/us_treasury_returns/CRSP_TFZ_with_runness.parquet
+cp ../fed_yield_curve/_data/fed_yield_curve_all.parquet _data/fed_yield_curve/fed_yield_curve_all.parquet
+```
 
 ## Outputs
 

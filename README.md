@@ -2,7 +2,7 @@
 
 The CDS-bond basis measured from the single-name CDS and corporate bond markets.
 
-> **Data files built before December 22, 2026 should be replaced.** They hold an implied
+> **Data files built before December 23, 2026 should be replaced.** Those of early 2026 hold an implied
 > riskless rate in percent (bond yield minus CDS spread), not a basis in basis points.
 > The data were rebuilt with the present code from a WRDS pull of that date: July 2002 to
 > December 2023, 524,576 bond-months of 10,991 bonds.
@@ -20,7 +20,7 @@ basis (bps) = 10,000 x (CDS par spread - bond Z-spread)
 
 The Z-spread is the constant spread that, added to the riskless discount curve,
 reprices the bond. Our riskless curve is a Treasury curve: a Nelson-Siegel-Svensson
-curve (Gurkaynak-Sack-Wright 2006), fit each month-end to the CRSP Treasury panel,
+curve (Gurkaynak-Sack-Wright 2006), fit each month-end to CRSP Treasury quotes,
 with the Fed's published parameters as a fallback. The literature uses the swap
 curve. **This makes our basis more negative than published ones**; see
 "Departures from the paper".
@@ -91,14 +91,14 @@ points.
 
 | Sample | Rating | Ours | Authors | Correlation | Bonds per month |
 |---|---|---|---|---|---|
-| Jan 2010 to Feb 2020 | Investment Grade | -36.9 | -21.5 | 0.60 | 2,011 |
-| | High Yield | -87.0 | -66.0 | 0.83 | 348 |
-| Jan 2010 to Oct 2016 | Investment Grade | -44.2 | -24.1 | 0.56 | 1,942 |
-| | High Yield | -94.8 | -68.1 | 0.76 | 362 |
+| Jan 2010 to Feb 2020 | Investment Grade | -36.4 | -21.5 | 0.61 | 2,011 |
+| | High Yield | -85.5 | -66.0 | 0.83 | 348 |
+| Jan 2010 to Oct 2016 | Investment Grade | -43.7 | -24.1 | 0.56 | 1,942 |
+| | High Yield | -93.4 | -68.1 | 0.76 | 362 |
 | Same, over swaps (approximate) | Investment Grade | -28.7 | -24.1 | 0.81 | 1,873 |
 | | High Yield | -79.1 | -68.1 | 0.83 | 356 |
-| Jan 2003 to Dec 2009 | Investment Grade | -86.2 | -23.4 | 0.89 | 1,282 |
-| | High Yield | -80.2 | -6.4 | 0.82 | 275 |
+| Jan 2003 to Dec 2009 | Investment Grade | -83.8 | -23.4 | 0.89 | 1,282 |
+| | High Yield | -79.8 | -6.4 | 0.82 | 275 |
 
 **Before 2010 our level is much lower than the authors'**, by about 60 to 75 bps, although the
 two series move together. The Treasury curve explains part of this, because swap spreads were wider
@@ -106,7 +106,7 @@ then. We have not measured how much. The paper's sample starts in 2010.
 
 The two rows over swaps, and the effects of single choices given elsewhere in this file, come from a
 separate WRDS extract of the same tables, 2010 to 2024. On the months that both cover, the extract
-and the present data differ by 0.4 bps (Investment Grade) and 1.5 bps (High Yield) on average.
+and the present data differ by 0.8 bps (Investment Grade) and 2.1 bps (High Yield) on average.
 
 **Why bonds rated CCC+ or lower are excluded.** The rule comes from the notes to the
 authors' public data: "Firms rated CCC or below are excluded due to liquidity reasons."
@@ -114,8 +114,8 @@ There is also a reason in the data. Close to default, CDS trades for an upfront 
 and a par spread above 100% a year is not a yearly gain that anyone earns. The bonds of
 iHeartCommunications, after its credit event of December 2016, would have moved the High
 Yield mean to +151 bps in that month and +171 bps in the next. The rule does not bring our
-level closer to the authors': the High Yield mean to February 2020 goes from -70.2 to -87.0
-bps, against their -66.0. It does raise the correlation, from 0.61 to 0.83.
+level closer to the authors': it lowers the High Yield mean to February 2020 by about 17 bps.
+It does raise the correlation, from 0.61 to 0.83.
 
 Single distressed bonds still matter. One bond of PHH Corporation has a basis of about
 -5,400 bps in March 2020 and lowers the High Yield mean of that month by about 15 bps. No
@@ -146,7 +146,18 @@ older, partial extract, in which we reconstructed the coupon dates.
   last tenor, is now removed directly.
 - **The Z-spread search stopped at 20%**, so distressed bonds were lost.
 
-Together, apart from the clause, these take the mean basis from -39 to -31 bps for
+Two more were found on December 23, 2026, in the first rebuilt data. Together they move the monthly
+means by about 1.3 bps on average, and by at most 8:
+
+- **Coupon dates at month ends.** Treasury notes that mature on 28 February pay on 31 August, but
+  their coupons were dated 28 August. When the last trading day of a month came before the 31st, a
+  coupon was lost and the curve was wrong for that month. Corporate bonds that mature on the 31st
+  could get one coupon too many, and so could bonds with a short last period. Bonds with a coupon due on the
+  quote date were priced without any coupons. About 1,200 bond-months change by more than 100 bps.
+- **The curve fit stopped early**, at a point that depended on the versions of Python and SciPy.
+  The fit now reaches the minimum, and the data are the same in every environment we tried.
+
+Together, apart from the clause and the two later corrections, these take the mean basis from -39 to -31 bps for
 Investment Grade and from -79 to about -78 bps for High Yield. The High Yield mean hardly
 moves because the effects offset each other.
 
@@ -162,29 +173,12 @@ trimmed means.
   (`markit.redent`) and RED obligations (`markit_red.redobllookup`).
 - **WRDS Bond Returns** (`wrdsapps_bondret.bondret`): bond prices, terms and ratings.
 - **CRSP** (`crsp.stksecurityinfohdr`): company header, for the RED-CRSP link file.
-- **CRSP Treasury** and the **Fed yield curve**: see "Cross-repo inputs".
+- **CRSP Treasury** (`crspm.tfz_dly`, `crspm.tfz_iss`): daily quotes of notes and bonds, for the Treasury curve.
+- **TreasuryDirect**: the list of auctions, which tells the newest Treasury issues from older ones. Public.
+- **Federal Reserve**: the nominal yield curve (`feds200628.csv`), for dates when the fitted curve is implausible. Public.
 
 The outputs derive from licensed WRDS and Markit data. They are restricted and must
 not be redistributed.
-
-## Cross-repo inputs
-
-The Z-spread step reads two parquet files produced by sibling federated repos,
-and expects them under `_data/`:
-
-- `_data/us_treasury_returns/CRSP_TFZ_with_runness.parquet`: a copy of
-  `crsp_treasury_daily.parquet` from `crsp_treasury`, which no longer writes a
-  file with the old name
-- `_data/fed_yield_curve/fed_yield_curve_all.parquet` (from `fed_yield_curve`)
-
-Before running `doit`, copy them from the sibling repos (run this from the root
-of this repo):
-
-```bash
-mkdir -p _data/us_treasury_returns _data/fed_yield_curve
-cp ../crsp_treasury/_data/crsp_treasury_daily.parquet _data/us_treasury_returns/CRSP_TFZ_with_runness.parquet
-cp ../fed_yield_curve/_data/fed_yield_curve_all.parquet _data/fed_yield_curve/fed_yield_curve_all.parquet
-```
 
 ## Outputs
 
@@ -197,22 +191,22 @@ Both have the columns `unique_id`, `ds` (last calendar day of the month) and `y`
 
 ## Requirements
 
-- WRDS account (for Markit CDS, `wrdsapps_bondret` and CRSP)
-- The `finm` package (NSS curve fit / Z-spread; see `requirements.txt`)
-- Python 3.10+
+- WRDS account (for Markit CDS, `wrdsapps_bondret`, CRSP and CRSP Treasury)
+- The `finm` package (filters and formulas of the Treasury curve; see `pyproject.toml`)
+- Python 3.12, which uv installs if it is missing
 
 ## Setup
 
 1. Configure WRDS credentials in `~/.pgpass` and set `WRDS_USERNAME` in `.env`
-2. Install dependencies: `pip install -r requirements.txt`
-3. Stage the cross-repo inputs (see above)
-4. Run pipeline: `doit`. After the pulls it takes about 8 minutes and 12 GB of memory
+2. Install [uv](https://docs.astral.sh/uv/getting-started/installation/). On the first run it installs Python and every
+   package, at the versions in `uv.lock`
+3. Run pipeline: `uv run doit`. After the pulls it takes about 8 minutes and 12 GB of memory
 
 The pull logs in to WRDS **once** (`src/pull_wrds.py`), so it sends one Duo request. If the login
 fails or the connection is lost, it stops and does not try again: several requests in a row can
 lock the account. Find the cause before running `doit` again.
 
-The tests use synthetic bonds and need no licensed data: `python -m pytest tests`.
+The tests use synthetic bonds and need no licensed data: `uv run python -m pytest tests`.
 
 ## Academic References
 
@@ -227,6 +221,6 @@ The tests use synthetic bonds and need no licensed data: `python -m pytest tests
 
 - The basis is negative on average since 2010, and more so for High Yield than for
   Investment Grade
-- It widens in periods of stress: in March 2020 the mean goes from -36 to -181 bps for
-  Investment Grade and from -214 to -314 bps for High Yield. The widest months are
-  November 2008 for Investment Grade (-307) and December 2008 for High Yield (-521)
+- It widens in periods of stress: in March 2020 the mean goes from -34 to -181 bps for
+  Investment Grade and from -211 to -312 bps for High Yield. The widest months are
+  November 2008 for Investment Grade (-307) and December 2008 for High Yield (-523)

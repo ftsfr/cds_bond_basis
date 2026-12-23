@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import chartbook
+from doit.tools import run_once
 
 sys.path.insert(1, "./src/")
 
@@ -51,12 +52,14 @@ def task_config():
     return {
         "actions": [create_dirs],
         "targets": [DATA_DIR, OUTPUT_DIR],
+        # doit cannot fingerprint a folder, so without this the task would run every time.
+        "uptodate": [run_once],
         "verbosity": 2,
     }
 
 
 def task_pull_wrds():
-    """Pull bonds, CDS spreads and RED codes from WRDS, over one login (one Duo request)."""
+    """Pull bonds, CDS spreads, RED codes and Treasury quotes from WRDS, over one login (one Duo request)."""
     targets = [
         DATA_DIR / "wrds_bondret_filtered.parquet",
         DATA_DIR / "wrds_bondret_project.parquet",
@@ -64,6 +67,7 @@ def task_pull_wrds():
         DATA_DIR / "markit_red_crsp_link.parquet",
         DATA_DIR / "markit_cds_subsetted_to_crsp.parquet",
         DATA_DIR / "RED_and_ISIN_mapping.parquet",
+        DATA_DIR / "crsp_treasury_quotes.parquet",
     ]
     return {
         "actions": ["python src/pull_wrds.py"],
@@ -71,13 +75,49 @@ def task_pull_wrds():
         "task_dep": ["config"],
         "file_dep": [
             "src/pull_wrds.py",
-            "src/wrds_once.py",
             "src/pull_wrds_bond_ret.py",
             "src/pull_wrds_markit.py",
             "src/pull_markit_mapping.py",
+            "src/pull_crsp_treasury.py",
         ],
         "targets": targets,
         "uptodate": [all(t.exists() for t in targets)],
+    }
+
+
+def task_pull_treasury_auctions():
+    """Pull the list of Treasury auctions from TreasuryDirect."""
+    return {
+        "actions": ["python src/pull_treasury_auctions.py"],
+        "verbosity": 2,
+        "task_dep": ["config"],
+        "file_dep": ["src/pull_treasury_auctions.py"],
+        "targets": [DATA_DIR / "treasury_auctions.parquet"],
+    }
+
+
+def task_pull_fed_yield_curve():
+    """Pull the nominal yield curve of the Federal Reserve."""
+    return {
+        "actions": ["python src/pull_fed_yield_curve.py"],
+        "verbosity": 2,
+        "task_dep": ["config"],
+        "file_dep": ["src/pull_fed_yield_curve.py"],
+        "targets": [DATA_DIR / "fed_yield_curve_all.parquet"],
+    }
+
+
+def task_calc_treasury_panel():
+    """Number the Treasury issues from newest to oldest, for the filters of the curve."""
+    return {
+        "actions": ["python src/calc_treasury_panel.py"],
+        "verbosity": 2,
+        "file_dep": [
+            "src/calc_treasury_panel.py",
+            DATA_DIR / "crsp_treasury_quotes.parquet",
+            DATA_DIR / "treasury_auctions.parquet",
+        ],
+        "targets": [DATA_DIR / "treasury_panel.parquet"],
     }
 
 
@@ -98,8 +138,8 @@ def task_process_pipeline():
             DATA_DIR / "RED_and_ISIN_mapping.parquet",
             DATA_DIR / "markit_cds.parquet",
             DATA_DIR / "markit_red_crsp_link.parquet",
-            DATA_DIR / "us_treasury_returns" / "CRSP_TFZ_with_runness.parquet",
-            DATA_DIR / "fed_yield_curve" / "fed_yield_curve_all.parquet",
+            DATA_DIR / "treasury_panel.parquet",
+            DATA_DIR / "fed_yield_curve_all.parquet",
         ],
         "targets": [
             DATA_DIR / "Final_data.parquet",

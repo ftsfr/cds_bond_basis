@@ -32,7 +32,7 @@ DATA_DIR = BASE_DIR / "_data"
 # Use the "_all" variant which preserves NSS parameters (BETA0..3, TAU1, TAU2)
 # needed to back out a Fed-fitted Treasury curve when the CRSP NSS fit is
 # pathological (e.g., produces 25% spot rates on certain dates).
-FED_CURVE_PATH = DATA_DIR / "fed_yield_curve" / "fed_yield_curve_all.parquet"
+FED_CURVE_PATH = DATA_DIR / "fed_yield_curve_all.parquet"
 
 
 # Range in which the Z-spread is searched. The upper end of 200% is above the
@@ -44,11 +44,6 @@ Z_UPPER = 2.00
 
 def _to_timestamp(x):
     return pd.Timestamp(x)
-
-
-def _ensure_positive_time(times):
-    times = np.asarray(times, dtype=float)
-    return times[times > 0]
 
 
 def normalize_day_count_basis(day_count_basis):
@@ -90,7 +85,13 @@ def year_fraction(start_date, end_date, day_count_basis="30/360"):
 def _build_coupon_schedule_from_next_coupon(
     quote_date, maturity_date, next_coupon_date, coupon_frequency=2
 ):
-    """Build forward coupon dates from next coupon to maturity."""
+    """
+    Build forward coupon dates from next coupon to maturity.
+
+    A coupon due on the quote date itself is included, because the accrued interest of that
+    day still contains it. A coupon date in the last days before maturity (30 December for a
+    bond that matures on 31 December) is the coupon paid at maturity, not one more.
+    """
     if next_coupon_date is None or pd.isna(next_coupon_date):
         return None
 
@@ -98,20 +99,20 @@ def _build_coupon_schedule_from_next_coupon(
     maturity_date = _to_timestamp(maturity_date)
     next_coupon_date = _to_timestamp(next_coupon_date)
 
-    if next_coupon_date <= quote_date:
+    if next_coupon_date < quote_date:
         return None
     if next_coupon_date > maturity_date:
         return None
 
     months = int(round(12 / coupon_frequency))
+    last = maturity_date - pd.Timedelta(days=5)
     dates = []
     d = next_coupon_date
-    while d < maturity_date:
-        if d > quote_date:
-            dates.append(d)
-        d = d + pd.DateOffset(months=months)
+    while d < last:
+        dates.append(d)
+        d = next_coupon_date + pd.DateOffset(months=months * len(dates))
     dates.append(maturity_date)
-    return pd.DatetimeIndex(sorted(set(dates)))
+    return pd.DatetimeIndex(dates)
 
 
 def build_bond_cashflows(
@@ -159,12 +160,15 @@ def build_bond_cashflows(
         ],
         dtype=float,
     )
-    times = _ensure_positive_time(times)
-    if len(times) == 0:
-        return np.array([], dtype=float), np.array([], dtype=float)
+    times = np.maximum(times, 1e-6)  # the curve is not defined at zero, for a coupon due today
 
     cpn_cf = principal * cpn / coupon_frequency
     cfs = np.full(shape=len(times), fill_value=cpn_cf, dtype=float)
+    if len(payment_dates) > 1:
+        # The last period can be a short one, which pays interest for its own length only.
+        share = coupon_frequency * year_fraction(payment_dates[-2], maturity_date, day_count_basis)
+        if share < 0.95:
+            cfs[-1] *= share
     cfs[-1] += principal
     return times, cfs
 
@@ -290,8 +294,6 @@ def get_nss_params_for_date(
     available and the CRSP-based fit looks pathological, fall back to the Fed
     parameters for that date.
     """
-    PARAMS0 = np.array([1.0, 10.0, 3.0, 3.0, 3.0, 3.0], dtype=float)
-
     qd = _to_timestamp(quote_date)
 
     if df_treasury is None:
@@ -308,9 +310,7 @@ def get_nss_params_for_date(
             f"(date_match={date_match})."
         )
 
-    params_star, _ = yc.fit_curve_for_quote_date(
-        pd.Timestamp(resolved_date), df_treasury, params0=PARAMS0
-    )
+    params_star, _ = yc.fit_curve_for_quote_date(resolved_date, df_treasury)
     params_crsp = np.asarray(params_star, dtype=float)
 
     if fed_curve_df is None:

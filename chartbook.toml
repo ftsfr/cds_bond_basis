@@ -12,16 +12,16 @@ copyright = "2025"
 os_compatibility = [
     "Windows/Linux/MacOS (WRDS required)",
 ]
-requires_chartbook = ">=0.6.0"
+requires_chartbook = ">=0.7.1.dev0"
 
 [scripts]
-build = "doit"
+build = "uv run doit"
 
 [notebooks.summary_cds_bond_basis]
 name = "summary_cds_bond_basis"
 description = "Summary statistics and visualization of CDS-Bond basis"
 path = "_output/summary_cds_bond_basis_ipynb.ipynb"
-publishable = true
+publish = true
 
 [dataframes.ftsfr_cds_bond_basis_aggregated]
 name = "ftsfr_cds_bond_basis_aggregated"
@@ -61,7 +61,7 @@ date_col = "ds"
 docs = """
 ## CDS-Bond Basis (Aggregated)
 
-Rebuilt on December 22, 2026 from a new WRDS pull. Older files hold an implied riskless rate in percent (bond yield minus CDS spread), not a basis in basis points.
+Rebuilt on December 23, 2026 from a new WRDS pull. Older files hold an implied riskless rate in percent (bond yield minus CDS spread), not a basis in basis points.
 
 Equal-weighted mean of the CDS-bond basis (CDS par spread minus the bond's Z-spread, in bps) over the bonds of each rating category, at the end of each month. The CDS pull ends in December 2023, so the series do too.
 
@@ -131,7 +131,7 @@ date_col = "ds"
 docs = """
 ## CDS-Bond Basis (Non-Aggregated)
 
-Rebuilt on December 22, 2026 from a new WRDS pull. Older files hold an implied riskless rate in percent (bond yield minus CDS spread), not a basis in basis points.
+Rebuilt on December 23, 2026 from a new WRDS pull. Older files hold an implied riskless rate in percent (bond yield minus CDS spread), not a basis in basis points.
 
 Bond-level CDS-bond basis (CDS par spread minus the bond's Z-spread over Treasuries, in
 bps) at the end of each month. The CDS pull ends in December 2023, so the series do too.
@@ -156,7 +156,7 @@ method.
 [charts.cds_bond_basis_replication]
 name = "CDS-Bond Basis Replication"
 description = "CDS-Bond basis (bps) by rating category"
-dataframe = "ftsfr_cds_bond_basis_aggregated"
+depends_on = ["dataframe/ftsfr_cds_bond_basis_aggregated"]
 path = "./_output/cds_bond_basis_replication.html"
 tags = [
     "CDS",
@@ -173,7 +173,7 @@ publications = [
 docs = """
 ## CDS-Bond Basis Replication
 
-Rebuilt on December 22, 2026 from a new WRDS pull. Older files hold an implied riskless rate in percent (bond yield minus CDS spread), not a basis in basis points.
+Rebuilt on December 23, 2026 from a new WRDS pull. Older files hold an implied riskless rate in percent (bond yield minus CDS spread), not a basis in basis points.
 
 This chart shows the monthly CDS-bond basis (CDS par spread minus the bond's Z-spread
 over Treasuries, in basis points), averaged by rating category.

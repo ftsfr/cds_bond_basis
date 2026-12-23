@@ -247,8 +247,33 @@ def test_published_id_is_the_nine_character_cusip():
 def test_treasury_panel_with_nullable_numbers_is_converted(tmp_path, monkeypatch):
     import gsw2006_yield_curve as yc
 
-    panel = pd.DataFrame({"price_dirty": pd.array([100.0, 101.0], dtype="Float64")})
+    panel = pd.DataFrame({"price": pd.array([100.0, 101.0], dtype="Float64")})
     panel.to_parquet(tmp_path / "panel.parquet")
     monkeypatch.setattr(yc, "CRSP_TREASURY_PATH", tmp_path / "panel.parquet")
     monkeypatch.setattr(yc, "gurkaynak_sack_wright_filters", lambda df: df)
     assert yc.load_crsp_treasury_for_fitting()["price"].dtype == "float64"
+
+
+def cash_flows(quote, maturity, next_coupon):
+    return build_bond_cashflows(
+        pd.Timestamp(quote), pd.Timestamp(maturity), 6.0, next_coupon_date=pd.Timestamp(next_coupon)
+    )
+
+
+def test_a_coupon_just_before_maturity_is_not_counted_twice():
+    """Coupons on 30 June and 31 December: the last one is paid with the principal."""
+    _, flows = cash_flows("2010-05-31", "2011-12-31", "2010-06-30")
+    np.testing.assert_allclose(flows, [3, 3, 3, 103])
+
+
+def test_a_short_last_period_pays_for_its_own_length():
+    """Last regular coupon on 1 March, maturity on 1 May: two months of interest."""
+    _, flows = cash_flows("2018-02-28", "2019-05-01", "2018-03-01")
+    np.testing.assert_allclose(flows, [3, 3, 3, 101])
+
+
+def test_a_coupon_due_on_the_quote_date_is_in_the_price():
+    times, flows = cash_flows("2003-02-28", "2004-08-28", "2003-02-28")
+    np.testing.assert_allclose(flows, [3, 3, 3, 103])
+    assert 0 < times[0] < 1e-3
+    assert np.isfinite(price_from_curve_and_zspread(times, flows, NSS_PARAMS, 0.01))

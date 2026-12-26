@@ -2,6 +2,8 @@
 
 Monthly CDS-bond basis of US corporate bonds: the CDS spread at the bond's maturity minus the bond's own spread, from July 2002 to December 2023.
 
+**Replication.** It follows the CDS-bond basis of Siriwardane, Sunderam and Wallen (2025) but is not an exact replication: from 2010 to February 2020, the correlation with the authors' series is 0.83 for High Yield and 0.61 for Investment Grade, and our level is lower (see the [replication notes](docs_src/replication_notes.md#check-against-the-paper)).
+
 ## What you get
 
 | File in `_data/` | Content |
